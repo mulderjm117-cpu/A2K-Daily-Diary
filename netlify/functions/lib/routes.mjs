@@ -2,6 +2,7 @@
 import { hashPin, makeToken, verifyPin } from "./auth.mjs";
 import { getForm, getLayout, getSections } from "./config.mjs";
 import { q, q1, DIARY_COLS, USER_COLS } from "./db.mjs";
+import { exportDiary } from "./export.mjs";
 import {
   PIN_RULE, adminUser, body, cleanDiary, currentUser, dateParam, fail, intParam, isoTs, str, today, userOut, utcNow,
 } from "./common.mjs";
@@ -27,9 +28,36 @@ export function match(method, path) {
 // ---------- shapes sent to the browser ----------
 const diaryOut = (d) => ({
   id: d.id, user_id: d.user_id, date: d.date, data: d.data, status: d.status,
-  submitted_at: isoTs(d.submitted_at), approved_by: d.approved_by, approved_at: isoTs(d.approved_at),
-  client_name: d.client_name, client_date: d.client_date, updated_at: isoTs(d.updated_at),
+  submitted_at: isoTs(d.submitted_at), updated_at: isoTs(d.updated_at),
 });
+
+// ---------- units (the Unit drop-downs) ----------
+/** Standard units from config/diary.yaml (any section's units:), then units people have added. */
+async function allUnits() {
+  const standard = [...new Set(getSections().flatMap((s) => s.units || []))];
+  const added = (await q("SELECT name FROM units ORDER BY lower(name)")).map((r) => r.name);
+  const seen = new Set(standard.map((u) => u.toLowerCase()));
+  return [...standard, ...added.filter((u) => !seen.has(u.toLowerCase()) && seen.add(u.toLowerCase()))];
+}
+
+/** Units typed into a diary that aren't in the list yet are saved for everyone; existing spellings are reused. */
+async function saveNewUnits(data, userId) {
+  const known = new Map((await allUnits()).map((u) => [u.toLowerCase(), u]));
+  for (const s of getSections()) {
+    const unitCols = (s.columns || []).filter((c) => c.type === "unit");
+    if (!unitCols.length || !Array.isArray(data[s.key])) continue;
+    for (const row of data[s.key]) {
+      for (const c of unitCols) {
+        const u = row[c.key];
+        if (!u) continue;
+        if (known.has(u.toLowerCase())) { row[c.key] = known.get(u.toLowerCase()); continue; }
+        await q("INSERT INTO units (name, created_by, created_at) VALUES ($1, $2, $3) ON CONFLICT ((lower(name))) DO NOTHING", [u, userId, utcNow()]);
+        known.set(u.toLowerCase(), u);
+      }
+    }
+  }
+  return data;
+}
 
 /** One line per diary for the Diaries list. */
 function diarySummary(d) {
@@ -58,7 +86,9 @@ async function viewableDiary(req, id) {
 }
 
 // ---------- public ----------
-route("GET", "/api/config", async () => ({ form: getForm(), sections: getSections(), layout: getLayout(), today: today() }));
+route("GET", "/api/config", async () => ({ form: getForm(), sections: getSections(), layout: getLayout(), today: today(), units: await allUnits() }));
+
+route("GET", "/api/units", async () => allUnits());
 
 route("GET", "/api/users", async () =>
   (await q(`SELECT ${USER_COLS} FROM users WHERE active ORDER BY lower(name)`)).map(userOut));
@@ -104,7 +134,7 @@ route("PUT", "/api/my/diaries/{date}", async ({ req, params, body: raw }) => {
   const me = await currentUser(req);
   const date = dateParam(params.date);
   if (date > today()) fail(422, "You can't fill in a diary for a future date");
-  const data = cleanDiary(body(raw).data);
+  const data = await saveNewUnits(cleanDiary(body(raw).data), me.id);
   const existing = await q1(`SELECT ${DIARY_COLS} FROM diaries WHERE user_id = $1 AND date = $2`, [me.id, date]);
   if (existing && existing.status !== "draft") fail(409, "This diary has been submitted and is locked. An admin can reopen it.");
   const now = utcNow();
@@ -112,7 +142,7 @@ route("PUT", "/api/my/diaries/{date}", async ({ req, params, body: raw }) => {
     ? await q1(`UPDATE diaries SET data = $1::jsonb, updated_at = $2 WHERE id = $3 RETURNING ${DIARY_COLS}`, [JSON.stringify(data), now, existing.id])
     : await q1(`INSERT INTO diaries (user_id, date, data, status, created_at, updated_at) VALUES ($1, $2, $3::jsonb, 'draft', $4, $4)
                 RETURNING ${DIARY_COLS}`, [me.id, date, JSON.stringify(data), now]);
-  return diaryOut(row);
+  return { ...diaryOut(row), units: await allUnits() };
 });
 
 // Submit = the user signs it off as an accurate record (the "Construction Manager" signature). Locks it.
@@ -142,7 +172,7 @@ route("GET", "/api/diaries", async ({ req, url }) => {
   }
   const status = url.searchParams.get("status");
   if (status) {
-    if (!["draft", "submitted", "approved"].includes(status)) fail(422, "status must be draft, submitted or approved");
+    if (!["draft", "submitted"].includes(status)) fail(422, "status must be draft or submitted");
     add("d.status = ?", status);
   }
   const rows = await q(`SELECT ${DIARY_COLS.replace(/(^|,\s*)(\w+)/g, "$1d.$2")} FROM diaries d JOIN users u ON u.id = d.user_id
@@ -156,25 +186,19 @@ route("GET", "/api/diaries/{id}", async ({ req, params }) => {
 });
 
 // ---------- admin ----------
-// Client approval: an admin records who approved it for the client, and when.
-route("POST", "/api/diaries/{id}/approve", async ({ req, params, body: raw }) => {
-  const me = await adminUser(req);
-  const b = body(raw);
-  const d = await getDiary(intParam(params.id, "id"));
-  if (d.status === "draft") fail(409, "Only submitted diaries can be approved");
-  const client = str(b, "client_name", { min: 1, max: 120 }).trim();
-  const date = b.client_date ? dateParam(b.client_date, "client_date") : today();
-  const now = utcNow();
-  return diaryOut(await q1(`UPDATE diaries SET status = 'approved', approved_by = $1, approved_at = $2, client_name = $3, client_date = $4,
-                            updated_at = $2 WHERE id = $5 RETURNING ${DIARY_COLS}`, [me.id, now, client, date, d.id]));
-});
-
-// Reopen: back to draft so its author can correct it (removes the sign-off and any approval).
+// Reopen: back to draft so its author can correct it (removes the sign-off).
 route("POST", "/api/diaries/{id}/reopen", async ({ req, params }) => {
   await adminUser(req);
   const d = await getDiary(intParam(params.id, "id"));
-  return diaryOut(await q1(`UPDATE diaries SET status = 'draft', submitted_at = NULL, approved_by = NULL, approved_at = NULL,
-                            client_name = NULL, client_date = NULL, updated_at = $1 WHERE id = $2 RETURNING ${DIARY_COLS}`, [utcNow(), d.id]));
+  return diaryOut(await q1(`UPDATE diaries SET status = 'draft', submitted_at = NULL, updated_at = $1 WHERE id = $2 RETURNING ${DIARY_COLS}`,
+    [utcNow(), d.id]));
+});
+
+// Excel download of one diary (same rules as viewing it)
+route("GET", "/api/diaries/{id}/export", async ({ req, params }) => {
+  const { d } = await viewableDiary(req, intParam(params.id, "id"));
+  const user = await q1("SELECT name FROM users WHERE id = $1", [d.user_id]);
+  return exportDiary(d, user?.name ?? "Removed user");
 });
 
 route("DELETE", "/api/diaries/{id}", async ({ req, params }) => {

@@ -30,7 +30,7 @@ const fmtDate = (iso) => (iso ? new Date(iso.slice(0, 10) + "T00:00:00").toLocal
 const fmtShort = (iso) => (iso ? new Date(iso.slice(0, 10) + "T00:00:00").toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : "");
 const addDays = (iso, n) => { const d = new Date(iso + "T00:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 const fmtTime = (d) => d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
-const STATUS = { draft: ["Draft", "warn"], submitted: ["Submitted", "admin"], approved: ["Client approved", "good"] };
+const STATUS = { draft: ["Draft", "warn"], submitted: ["Submitted", "good"] };
 const statusBadge = (s) => `<span class="badge ${STATUS[s]?.[1] ?? ""}">${STATUS[s]?.[0] ?? esc(s)}</span>`;
 
 function toast(msg) {
@@ -98,8 +98,35 @@ const ICON_MOON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" st
 const ICON_SUN = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>`;
 const initials = (name) => (name || "?").trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join("").toUpperCase();
 
+const ICON_SHARE = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3"/><path d="M7 8l5-5 5 5"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/></svg>`;
+
+// Admins only: share the app's address (phone share menu, or copy the link on computers)
+async function shareApp() {
+  const url = `${location.origin}/`, title = layout().app_title || "Daily Diary";
+  if (navigator.share && matchMedia("(pointer: coarse)").matches) {
+    try {
+      await navigator.share({ title, text: `${title}: log in with your name and PIN.`, url });
+      return;
+    } catch (err) {
+      if (err.name === "AbortError") return;
+    }
+  }
+  try {
+    await navigator.clipboard.writeText(url);
+  } catch {
+    const box = Object.assign(document.createElement("textarea"), { value: url });
+    document.body.append(box);
+    box.select();
+    const ok = document.execCommand("copy");
+    box.remove();
+    if (!ok) return toast(`Copy this link: ${url}`);
+  }
+  toast(`Link copied: ${url}`);
+}
+
 const HEADER_BUTTONS = {
   refresh: () => `<button class="btn small icon-phone" data-action="refresh" title="Refresh" aria-label="Refresh">${ICON_REFRESH}<span class="btn-label">Refresh</span></button>`,
+  share: () => (isAdmin() ? `<button class="btn small icon-phone" data-action="share-app" title="Share a link to the app" aria-label="Share a link to the app">${ICON_SHARE}<span class="btn-label">Share</span></button>` : ""),
   install: () => (isInstalled() ? "" : `<button class="btn small" data-action="install-app">Install</button>`),
   theme: () => {
     const dark = themeMode() === "dark", label = dark ? "Switch to light mode" : "Switch to night mode";
@@ -129,6 +156,15 @@ function inputFor(col, value, path) {
   }
   if (col.type === "select") {
     return `<select ${attrs}><option value=""></option>${(col.options || []).map((o) => `<option ${value === o ? "selected" : ""}>${esc(o)}</option>`).join("")}</select>`;
+  }
+  if (col.type === "unit") {
+    // Every row gets its own drop-down: standard units + ones people added, or "+ Other unit…" to type a new one
+    const units = [...(state.config.units || [])];
+    if (value && !units.some((u) => u.toLowerCase() === String(value).toLowerCase())) units.push(value);
+    return `<span class="unit-pick">
+      <select ${attrs} data-unit-select><option value=""></option>${units.map((u) => `<option ${u === value ? "selected" : ""}>${esc(u)}</option>`).join("")}<option value="__new">+ Other unit…</option></select>
+      <input type="text" data-path="${path}" data-unit-new maxlength="40" placeholder="Type the unit" hidden aria-label="New unit">
+    </span>`;
   }
   if (col.type === "comment") return `<textarea ${attrs} rows="3" maxlength="${col.max_length || 2000}">${v}</textarea>`;
   if (col.type === "number" || col.type === "integer") {
@@ -216,8 +252,9 @@ async function saveNow() {
   showSaveState();
   const date = state.date;
   try {
-    const d = await api(`/api/my/diaries/${date}`, { method: "PUT", body: JSON.stringify({ data: state.draft }) });
+    const { units, ...d } = await api(`/api/my/diaries/${date}`, { method: "PUT", body: JSON.stringify({ data: state.draft }) });
     if (date === state.date) state.mine.diary = d;
+    if (units) addUnits(units);
     state.save.savedAt = new Date();
   } catch (err) {
     state.save.error = err.message;
@@ -227,6 +264,16 @@ async function saveNow() {
   showSaveState();
   if (state.save.pending && !state.save.error) saveNow();
 }
+// A newly typed unit is saved for everyone: add it to every Unit drop-down on the page straight away
+function addUnits(units) {
+  state.config.units = units;
+  document.querySelectorAll("[data-unit-select]").forEach((sel) => {
+    const have = new Set([...sel.options].map((o) => o.value.toLowerCase()));
+    const other = sel.querySelector('option[value="__new"]');
+    for (const u of units) if (!have.has(u.toLowerCase())) sel.insertBefore(new Option(u, u), other);
+  });
+}
+
 function showSaveState() {
   const el = $("#save-state");
   if (!el) return;
@@ -264,7 +311,7 @@ function myDiaryHtml() {
       </div>
     </div>
     <div class="status-line">${d ? statusBadge(d.status) : `<span class="badge">Not started</span>`}
-      ${locked ? `<span class="readonly-note">Submitted ${esc(fmtShort(d.submitted_at))}${d.status === "approved" ? ` · approved by ${esc(d.client_name)} (${esc(fmtShort(d.client_date))})` : ""}. It's locked; an admin can reopen it.</span>`
+      ${locked ? `<span class="readonly-note">Submitted ${esc(fmtShort(d.submitted_at))}. It's locked; an admin can reopen it.</span>`
         : `<span id="save-state" class="save-state"></span>`}
     </div>
     ${!locked && state.mine?.previous && !Object.keys(state.draft).length
@@ -272,14 +319,14 @@ function myDiaryHtml() {
          <button class="btn small" data-action="copy-previous">Copy</button></div>` : ""}
   </section>`;
   if (locked) {
-    return `${head}<section class="card">${diaryView(d)}<div class="row"><button class="btn secondary" data-action="print-mine">Print / Save PDF</button></div></section>`;
+    return `${head}<section class="card">${diaryView(d)}<div class="row">${exportButton("mine", "")}</div></section>`;
   }
   return `${head}${sections().map(sectionForm).join("")}
     <section class="card signoff">
       <p class="signoff-text">The above is accepted as an accurate record of the events on site for this day.</p>
       <p class="readonly-note">Submitting signs the diary off as <strong>${esc(state.me.name)}</strong> and locks it. Your changes are saved automatically until then.</p>
       <p class="error" id="submit-error"></p>
-      <div class="row"><button class="btn secondary" data-action="print-mine">Print / Save PDF</button>
+      <div class="row">${exportButton("mine", "")}
         <button class="btn" data-action="submit">Submit diary</button></div>
     </section>${datalistHtml()}`;
 }
@@ -353,12 +400,62 @@ function diaryView(d, { print = false } = {}) {
       <div class="dv-signs">
         <div><span class="dv-label">Construction Manager</span><span class="dv-value">${d.submitted_at ? esc(userName(d.user_id)) : ""}</span></div>
         <div><span class="dv-label">Date</span><span class="dv-value">${esc(fmtShort(d.submitted_at))}</span></div>
-        <div><span class="dv-label">Client Approved</span><span class="dv-value">${esc(d.client_name || "")}</span></div>
-        <div><span class="dv-label">Date</span><span class="dv-value">${esc(fmtShort(d.client_date))}</span></div>
       </div>
       ${d.status === "draft" ? `<p class="readonly-note">Draft: not yet signed off.</p>` : ""}
     </div>
   </div>`;
+}
+
+// One button, two choices: PDF (the browser's print → Save as PDF) or an Excel file
+const exportButton = (which, size = "small") => `<button type="button" class="btn ${size} secondary menu-button" data-action="export-menu" data-which="${which}"
+  aria-haspopup="menu" aria-expanded="false">Print / Export ▾</button>`;
+
+let menuAnchor = null;
+function openExportMenu(anchor) {
+  closeMenu();
+  const menu = document.createElement("div");
+  menu.className = "menu";
+  menu.setAttribute("role", "menu");
+  menu.innerHTML = `<button type="button" role="menuitem" class="menu-item" data-action="export-pdf" data-which="${anchor.dataset.which}">📄 Print / Save as PDF</button>
+    <button type="button" role="menuitem" class="menu-item" data-action="export-excel" data-which="${anchor.dataset.which}">📊 Download Excel (.xlsx)</button>`;
+  document.body.appendChild(menu);
+  const r = anchor.getBoundingClientRect(), w = menu.offsetWidth, h = menu.offsetHeight;
+  menu.style.left = `${Math.max(8, Math.min(r.right - w, innerWidth - w - 8))}px`;
+  menu.style.top = `${r.bottom + 6 + h > innerHeight - 8 ? Math.max(8, r.top - h - 6) : r.bottom + 6}px`;
+  anchor.setAttribute("aria-expanded", "true");
+  menuAnchor = anchor;
+  menu.querySelector(".menu-item").focus();
+}
+function closeMenu() {
+  document.querySelector(".menu")?.remove();
+  menuAnchor?.setAttribute("aria-expanded", "false");
+  menuAnchor = null;
+}
+addEventListener("keydown", (e) => { if (e.key === "Escape") closeMenu(); });
+addEventListener("resize", () => closeMenu());
+
+// The diary a Print / Export button belongs to: the one being filled in, or the one opened from the list
+function diaryFor(which) {
+  if (which === "view") return state.viewing;
+  return state.mine?.diary ? { ...state.mine.diary, data: state.draft } : { user_id: state.me.id, date: state.date, data: state.draft, status: "draft" };
+}
+
+async function downloadExcel(which) {
+  if (which === "mine") await flushSave();
+  const d = which === "view" ? state.viewing : state.mine?.diary;
+  if (!d?.id) return toast("Fill in the diary first");
+  try {
+    const res = await fetch(`/api/diaries/${d.id}/export`, { headers: { Authorization: `Bearer ${state.token}` } });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({})))?.detail || `Error ${res.status}`);
+    const name = /filename="([^"]+)"/.exec(res.headers.get("content-disposition") || "")?.[1] || `Daily Diary - ${d.date}.xlsx`;
+    const url = URL.createObjectURL(await res.blob());
+    const a = Object.assign(document.createElement("a"), { href: url, download: name });
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+    toast("Excel file downloaded");
+  } catch (err) { toast(err.message); }
 }
 
 function printDiary(d) {
@@ -408,8 +505,7 @@ function viewingHtml() {
   return `<section class="card">
     <div class="card-head wrap"><button class="btn small secondary" data-action="back">‹ Back</button>
       <div class="head-actions">${statusBadge(d.status)}
-        <button class="btn small secondary" data-action="print-view">Print / Save PDF</button>
-        ${admin && d.status === "submitted" ? `<button class="btn small" data-action="approve">Record client approval</button>` : ""}
+        ${exportButton("view")}
         ${admin && d.status !== "draft" ? `<button class="btn small secondary" data-action="reopen">Reopen</button>` : ""}
         ${admin ? `<button class="btn small danger" data-action="delete-diary">Delete</button>` : ""}
       </div></div>
@@ -428,7 +524,7 @@ async function openDiary(id) {
 async function diaryAction(kind) {
   const d = state.viewing;
   if (kind === "reopen") {
-    if (!(await confirmDialog("Reopen this diary?", `${userName(d.user_id)} can then change it and submit it again. The sign-off${d.status === "approved" ? " and client approval are" : " is"} removed.`, { yes: "Reopen" }))) return;
+    if (!(await confirmDialog("Reopen this diary?", `${userName(d.user_id)} can then change it and submit it again. Their sign-off is removed.`, { yes: "Reopen" }))) return;
     state.viewing = await api(`/api/diaries/${d.id}/reopen`, { method: "POST" });
     toast("Diary reopened");
   } else if (kind === "delete-diary") {
@@ -438,26 +534,6 @@ async function diaryAction(kind) {
     toast("Diary deleted");
   }
   await refresh();
-}
-
-function openApprove() {
-  const d = state.viewing;
-  $("#approve-note").textContent = `${userName(d.user_id)}'s diary for ${fmtDate(d.date)}.`;
-  $("#approve-name").value = "";
-  $("#approve-date").value = todayISO();
-  $("#approve-error").textContent = "";
-  $("#approve-dialog").showModal();
-  $("#approve-name").focus();
-}
-async function submitApprove(e) {
-  e.preventDefault();
-  try {
-    state.viewing = await api(`/api/diaries/${state.viewing.id}/approve`, { method: "POST",
-      body: JSON.stringify({ client_name: $("#approve-name").value, client_date: $("#approve-date").value }) });
-    $("#approve-dialog").close();
-    toast("Client approval recorded");
-    await refresh();
-  } catch (err) { $("#approve-error").textContent = err.message; }
 }
 
 // ---------- Manage users (admins) ----------
@@ -477,7 +553,7 @@ function adminHtml() {
     <div class="card-head"><h2>Users</h2><button class="btn small" data-action="add-user">+ Add user</button></div>
     <div class="table-wrap"><table class="stack"><thead><tr><th>Name</th><th>Role</th><th class="num">Diaries</th><th>Status</th><th></th></tr></thead>
       <tbody>${rows || '<tr><td colspan="5" class="empty">No users.</td></tr>'}</tbody></table></div>
-    <p class="readonly-note">Admins see everyone's diaries, record client approvals and can reopen a submitted diary. <strong>Remove</strong> blocks a user's login but keeps their diaries.</p>
+    <p class="readonly-note">Admins see everyone's diaries and can reopen a submitted diary so it can be corrected. <strong>Remove</strong> blocks a user's login but keeps their diaries.</p>
   </section>`;
 }
 
@@ -624,6 +700,14 @@ async function selectTab(tab) {
 
 // ---------- events ----------
 document.addEventListener("input", (e) => {
+  if (e.target.matches?.("[data-unit-select]") && e.target.value === "__new") { // show the box to type a new unit
+    const box = e.target.parentElement.querySelector("[data-unit-new]");
+    box.hidden = false;
+    box.value = "";
+    box.focus();
+    return;
+  }
+  if (e.target.matches?.("[data-unit-select]")) e.target.parentElement.querySelector("[data-unit-new]").hidden = true;
   const path = e.target.dataset?.path;
   if (path) return setPath(path, e.target.value);
   const key = e.target.dataset?.filter;
@@ -637,6 +721,7 @@ document.addEventListener("change", (e) => {
 });
 
 document.addEventListener("click", (e) => {
+  if (!e.target.closest(".menu, [data-action=export-menu]") || e.target.closest(".menu-item")) closeMenu();
   const tab = e.target.closest(".tab[data-tab]");
   if (tab) return selectTab(tab.dataset.tab);
   const open = e.target.closest("[data-open]");
@@ -670,10 +755,11 @@ document.addEventListener("click", (e) => {
       scheduleSave();
     },
     submit: submitDiary,
-    "print-mine": () => printDiary(state.mine?.diary ? { ...state.mine.diary, data: state.draft } : { user_id: state.me.id, date: state.date, data: state.draft, status: "draft" }),
-    "print-view": () => printDiary(state.viewing),
+    "export-menu": () => (menuAnchor === btn ? closeMenu() : openExportMenu(btn)),
+    "export-pdf": () => printDiary(diaryFor(btn.dataset.which)),
+    "export-excel": () => downloadExcel(btn.dataset.which),
+    "share-app": shareApp,
     back: () => { state.viewing = null; refresh(); },
-    approve: openApprove,
     reopen: () => diaryAction("reopen").catch((err) => toast(err.message)),
     "delete-diary": () => diaryAction("delete-diary").catch((err) => toast(err.message)),
     "add-user": () => openSignup({ byAdmin: true }),
@@ -690,8 +776,6 @@ $("#signup-form").addEventListener("submit", submitSignup);
 $("#signup-cancel").addEventListener("click", () => $("#signup-dialog").close());
 $("#pin-form").addEventListener("submit", submitResetPin);
 $("#pin-cancel").addEventListener("click", () => $("#pin-dialog").close());
-$("#approve-form").addEventListener("submit", submitApprove);
-$("#approve-cancel").addEventListener("click", () => $("#approve-dialog").close());
 
 // ---------- start ----------
 (async function init() {
@@ -704,7 +788,7 @@ $("#approve-cancel").addEventListener("click", () => $("#approve-dialog").close(
   } catch (err) {
     $("#content").innerHTML = `<p class="error">Could not reach the server: ${esc(err.message)}</p>`;
   }
-  // The Diaries list keeps itself up to date (new submissions, approvals)
+  // The Diaries list keeps itself up to date (new and submitted diaries)
   setInterval(() => {
     if (!document.hidden && state.me && state.activeTab === "diaries" && !state.viewing) loadDiaries().then(render).catch(() => {});
   }, (layout()?.refresh_seconds || 30) * 1000);

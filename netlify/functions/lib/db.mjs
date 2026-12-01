@@ -19,5 +19,4 @@ export const q1 = async (text, params) => (await q(text, params))[0] ?? null;
 
 export const USER_COLS = "id, name, pin_hash, is_admin, active";
 export const DIARY_COLS = `id, user_id, date::text AS date, data, status, submitted_at::text AS submitted_at,
-  approved_by, approved_at::text AS approved_at, client_name, client_date::text AS client_date,
   created_at::text AS created_at, updated_at::text AS updated_at`;

@@ -12,7 +12,7 @@ CREATE TABLE users (
 CREATE UNIQUE INDEX users_name_ci ON users (lower(name));
 
 -- One diary per user per day. data holds every section of the form (see config/diary.yaml).
--- status: draft (being filled in) -> submitted (signed off by the user) -> approved (client approval recorded by an admin)
+-- status: draft (being filled in) -> submitted (signed off by the user; locked). Client signatures happen outside the app.
 CREATE TABLE diaries (
   id            SERIAL PRIMARY KEY,
   user_id       INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -20,13 +20,19 @@ CREATE TABLE diaries (
   data          JSONB NOT NULL DEFAULT '{}'::jsonb,
   status        VARCHAR(20) NOT NULL DEFAULT 'draft',
   submitted_at  TIMESTAMP,
-  approved_by   INTEGER REFERENCES users(id) ON DELETE SET NULL,
-  approved_at   TIMESTAMP,
-  client_name   VARCHAR(120),
-  client_date   DATE,
   created_at    TIMESTAMP NOT NULL DEFAULT (now() AT TIME ZONE 'utc'),
   updated_at    TIMESTAMP NOT NULL DEFAULT (now() AT TIME ZONE 'utc'),
   UNIQUE (user_id, date)
 );
 CREATE INDEX ix_diaries_date ON diaries (date);
 CREATE INDEX ix_diaries_status ON diaries (status);
+
+-- Units people have added to the Unit drop-downs (e.g. "pallets"), offered to everyone from then on.
+-- The standard units come from config/diary.yaml and aren't stored here.
+CREATE TABLE units (
+  id         SERIAL PRIMARY KEY,
+  name       VARCHAR(40) NOT NULL,
+  created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT (now() AT TIME ZONE 'utc')
+);
+CREATE UNIQUE INDEX units_name_ci ON units (lower(name));

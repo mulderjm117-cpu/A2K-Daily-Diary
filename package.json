@@ -9,6 +9,7 @@
   },
   "dependencies": {
     "@netlify/database": "2.0.3",
+    "exceljs": "4.4.0",
     "pg": "8.23.1"
   },
   "devDependencies": {

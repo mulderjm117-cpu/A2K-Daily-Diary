@@ -9,6 +9,8 @@
 #
 # Column / field types:
 #   text | number | integer | yesno | select (needs options:) | comment (multi-line)
+#   unit             a drop-down of units on every row: the section's units: list, plus any unit someone has added
+#                    with "+ Other unit…" (saved for everyone from then on)
 #   required: true   must be filled in before the diary can be submitted
 #   unit: "mm"       shown after the box
 #   suggestions: [...]  quick picks shown under a text box (the user can still type anything)
@@ -68,10 +70,13 @@ sections:
     type: table
     title: Materials delivered
     min_rows: 2
+    # The standard units in each row's Unit drop-down (people can add their own, which are then kept)
+    units: ["m² (square metres)", "m³ (cubes)", "t (tons)", "kg", "L (litres)", "m (metres)", "km", "each", "bags", "loads"]
     columns:
       - { key: material, label: Material, type: text, width: 3 }
       - { key: supplier, label: Supplier, type: text }
-      - { key: quantity, label: Quantity, type: text }
+      - { key: quantity, label: Quantity, type: number, min: 0, width: 1 }
+      - { key: unit, label: Unit, type: unit }
 
   - key: she
     type: fixed_table

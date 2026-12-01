@@ -92,6 +92,11 @@ function cleanValue(col, value, where) {
       if (["n", "no", "false"].includes(v) || value === false) return "N";
       return fail(422, `${name} must be Y or N`);
     }
+    case "unit": { // chosen from the unit list, or a new unit typed in (saved for everyone by saveNewUnits)
+      const v = String(value).replace(/\s+/g, " ").trim();
+      if (v.length > 40) fail(422, `${name} must be at most 40 characters`);
+      return v;
+    }
     case "select":
       if (!(col.options || []).includes(value)) fail(422, `${name} must be one of: ${(col.options || []).join(", ")}`);
       return value;

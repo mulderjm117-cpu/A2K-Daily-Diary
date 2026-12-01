@@ -85,21 +85,6 @@
     </form>
   </dialog>
 
-  <!-- Admins: record the client's approval of a submitted diary -->
-  <dialog id="approve-dialog">
-    <form id="approve-form" method="dialog">
-      <h2>Client approval</h2>
-      <p class="readonly-note" id="approve-note"></p>
-      <label>Approved by (client representative) <input id="approve-name" type="text" maxlength="120" required></label>
-      <label>Date <input id="approve-date" type="date" required></label>
-      <p id="approve-error" class="error"></p>
-      <div class="row">
-        <button type="button" class="btn secondary" id="approve-cancel">Cancel</button>
-        <button type="submit" class="btn">Approve</button>
-      </div>
-    </form>
-  </dialog>
-
   <dialog id="confirm-dialog">
     <form method="dialog">
       <p id="confirm-message" class="confirm-message"></p>

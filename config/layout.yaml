@@ -6,14 +6,16 @@ app_title: Daily Diary
 # The very first account is always made an admin. When false, only admins can add users.
 allow_signup: true
 
-# Buttons in the top bar, left to right. Available: refresh, install, theme, login
+# Buttons in the top bar, left to right.
+# Available: refresh, share (admins only: share or copy the app's link), install, theme, login
 header_buttons:
   - refresh
+  - share
   - install
   - theme
   - login
 
-# How often (seconds) the Diaries list refreshes to show new and approved diaries
+# How often (seconds) the Diaries list refreshes to show new and submitted diaries
 refresh_seconds: 30
 
 # Theme colours (any CSS colour) — same emerald look as the Asphalt2000 Work Log
