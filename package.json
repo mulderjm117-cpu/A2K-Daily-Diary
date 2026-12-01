@@ -1,0 +1,18 @@
+{
+  "name": "daily-diary",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22.5" },
+  "scripts": {
+    "build": "node scripts/build-config.mjs",
+    "dev": "node scripts/build-config.mjs && node scripts/dev-server.mjs"
+  },
+  "dependencies": {
+    "@netlify/database": "2.0.3",
+    "pg": "8.23.1"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "0.5.16",
+    "js-yaml": "4.1.0"
+  }
+}

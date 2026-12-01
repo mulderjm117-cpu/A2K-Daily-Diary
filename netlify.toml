@@ -1,0 +1,23 @@
+# Netlify settings for the Daily Diary.
+# - public/              the web app (HTML, CSS, JavaScript, icons)
+# - netlify/functions/   the API (every /api/... request)
+# - netlify/database/    the database tables (applied automatically on each deploy)
+# - config/*.yaml        the diary form and the look; turned into code by "npm run build" on every deploy
+
+[build]
+  command = "npm run build"
+  publish = "public"
+
+[functions]
+  directory = "netlify/functions"
+  node_bundler = "esbuild"
+
+[[headers]]
+  for = "/sw.js"
+  [headers.values]
+    Cache-Control = "no-cache"
+
+[[headers]]
+  for = "/"
+  [headers.values]
+    Cache-Control = "no-cache"

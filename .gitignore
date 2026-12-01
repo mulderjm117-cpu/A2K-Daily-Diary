@@ -1,0 +1,12 @@
+# Data and secrets: never put these on GitHub
+.secret_key
+.env
+.env.*
+
+# Node / Netlify
+node_modules/
+.netlify/
+.local-db/
+netlify/functions/lib/config.generated.mjs
+.DS_Store
+.vscode/

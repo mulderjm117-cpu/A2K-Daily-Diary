@@ -1,0 +1,99 @@
+/* Daily Diary styles, on top of styles.css (the shared Asphalt2000 look). */
+
+.row.left { justify-content: flex-start; }
+.form-grid .wide, .form-grid label:has(textarea) { grid-column: 1 / -1; }
+textarea { resize: vertical; min-height: 72px; }
+.unit-box { display: flex; align-items: center; gap: 8px; }
+.unit-box input { flex: 1; min-width: 0; }
+.unit { color: var(--muted); font-size: .85rem; white-space: nowrap; }
+.welcome p { max-width: 60ch; }
+
+/* Diary head: date picker, status, autosave */
+.diary-head h2 { margin: 0; }
+.diary-head .head-actions input[type="date"] { width: auto; min-height: 36px; padding: 6px 10px; }
+.status-line { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.save-state { color: var(--muted); font-size: .85rem; }
+.save-state.bad { color: var(--danger); font-weight: 600; }
+.copy-banner {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  margin-top: 14px; padding: 12px 14px; border-radius: 12px;
+  background: var(--primary-soft); color: var(--primary-ink, var(--text)); font-size: .9rem;
+}
+.btn[disabled] { opacity: .4; cursor: default; }
+
+/* Form tables: a grid of boxes on computers; each row becomes a card on phones */
+.ftable { display: grid; gap: 8px; }
+.ft-head, .ft-row { display: grid; grid-template-columns: var(--cols); gap: 8px; align-items: center; }
+.ft-head span { color: var(--muted); font-weight: 600; font-size: .7rem; text-transform: uppercase; letter-spacing: .08em; padding: 0 2px; }
+.ft-cell { display: block; margin: 0; }
+.ft-label { display: none; }
+.ft-num, .ft-rowlabel { font-weight: 600; font-size: .9rem; color: var(--text); }
+.ft-num { color: var(--muted); text-align: right; padding-right: 2px; }
+.ft-total { margin: 10px 0 0; color: var(--muted); font-size: .9rem; }
+.ft-total strong { color: var(--text); }
+.icon-x {
+  width: 2.2rem; height: 2.2rem; border-radius: 10px; border: 1px solid var(--border); background: var(--surface);
+  color: var(--muted); font-size: 1.2rem; line-height: 1; cursor: pointer;
+}
+.icon-x:hover { color: var(--danger); border-color: var(--danger); }
+.ftable input, .ftable select { padding: 8px 10px; }
+
+@media (max-width: 760px) {
+  .ft-head { display: none; }
+  .ft-row {
+    grid-template-columns: 1fr 1fr; position: relative;
+    border: 1px solid var(--border); border-radius: 12px; padding: 12px; padding-top: 14px;
+  }
+  .ftable:not(.fixed) .ft-row { padding-right: 52px; }
+  .ft-label { display: block; color: var(--muted); font-size: .72rem; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; margin-bottom: 4px; }
+  .ft-cell:has(input[type="text"]) { grid-column: 1 / -1; }
+  .ft-row .icon-x { position: absolute; top: 10px; right: 10px; }
+  .ft-num { position: absolute; top: -10px; left: 10px; background: var(--surface); padding: 0 6px; font-size: .8rem; text-align: left; }
+  .ft-rowlabel { grid-column: 1 / -1; }
+  .ftable.fixed .ft-cell:has(input[type="number"]) { grid-column: 1 / 2; }
+}
+
+/* Sign-off */
+.signoff-text { color: var(--danger); font-weight: 600; margin: 0 0 8px; }
+
+/* Diaries list */
+.filters { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px; margin-bottom: 14px; }
+tr.clickable { cursor: pointer; }
+
+/* A diary, read-only (and printed) */
+.diary-view { display: grid; gap: 18px; }
+.dv-top { display: flex; justify-content: space-between; gap: 16px; align-items: flex-start; flex-wrap: wrap; border-bottom: 2px solid var(--text); padding-bottom: 10px; }
+.dv-title { font-family: var(--heading-font); font-weight: 700; font-size: 1.4rem; text-transform: uppercase; letter-spacing: .02em; }
+.dv-sub { color: var(--muted); }
+.dv-doc { font-size: .8rem; color: var(--muted); text-align: right; }
+.dv-section h3 { margin: 0 0 8px; font-size: .95rem; text-transform: uppercase; letter-spacing: .06em; color: var(--primary-ink, var(--primary)); }
+.dv-fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px 18px; }
+.dv-fields .wide { grid-column: 1 / -1; }
+.dv-label { display: block; color: var(--muted); font-size: .7rem; font-weight: 600; text-transform: uppercase; letter-spacing: .08em; }
+.dv-value { display: block; font-weight: 600; margin-top: 2px; min-height: 1.2em; }
+.dv-value.note { white-space: pre-wrap; font-weight: 400; }
+.dv-table th, .dv-table td { padding: 7px 8px; }
+.dv-signoff { border-top: 2px solid var(--text); padding-top: 12px; }
+.dv-signs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+@media (max-width: 600px) { .dv-signs { grid-template-columns: 1fr 1fr; } }
+
+/* ---------- printing (Print / Save as PDF): only the diary, like the paper form ---------- */
+.print-area { display: none; }
+@media print {
+  @page { size: A4 landscape; margin: 10mm; }
+  :root { --text: #000; --muted: #444; --border: #999; --surface: #fff; --primary-ink: #000; }
+  body { background: #fff !important; color: #000; }
+  .sticky-top, main, dialog, .toast { display: none !important; }
+  .print-area { display: block; font-size: 10pt; }
+  .print-area .diary-view { gap: 8px; }
+  .print-area .dv-section { break-inside: avoid; }
+  .print-area table { border-collapse: collapse; font-size: 9pt; }
+  .print-area th, .print-area td { border: 1px solid #000; padding: 3px 5px; }
+  .print-area th { background: #e5e7eb !important; color: #000; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .print-area tr.blank td { height: 16pt; }
+  .print-area .signoff-text { color: #c00; }
+  .print-area .dv-signs > div { border-bottom: 1px solid #000; padding-bottom: 14pt; }
+}
+
+/* Narrow phones: the top bar keeps Log out and drops the initials badge so nothing spills sideways */
+@media (max-width: 480px) { .header-buttons .avatar-btn { display: none; } }

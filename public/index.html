@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Daily Diary</title>
+  <meta name="theme-color" content="#05070d">
+  <link rel="manifest" href="/static/manifest.json">
+  <link rel="icon" type="image/png" sizes="32x32" href="/static/icons/favicon-32.png">
+  <link rel="icon" type="image/png" sizes="192x192" href="/static/icons/icon-192.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Daily Diary">
+  <link rel="apple-touch-icon" sizes="180x180" href="/static/icons/apple-touch-icon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Saira+Semi+Condensed:wght@600;700&display=swap">
+  <link rel="stylesheet" href="/static/styles.css">
+  <link rel="stylesheet" href="/static/diary.css">
+  <script>
+    // Pick light/dark before the page draws, so night mode doesn't flash white.
+    try {
+      const m = localStorage.getItem("themeMode") || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+      document.documentElement.dataset.theme = m;
+    } catch (e) {}
+  </script>
+</head>
+<body>
+  <div class="sticky-top">
+  <header class="topbar">
+    <h1 class="brand"><img src="/static/brand/asphalt2000-logo.png" alt="Asphalt2000" class="brand-logo" width="467" height="195"><span class="brand-text">Daily Diary</span></h1>
+    <div id="header-buttons" class="header-buttons"></div>
+  </header>
+  <nav id="tabs" class="tabs" role="tablist"></nav>
+  </div>
+
+  <main id="content"></main>
+
+  <!-- What gets printed (Print / Save as PDF): one diary laid out like the paper form -->
+  <div id="print-area" class="print-area"></div>
+
+  <dialog id="login-dialog">
+    <form id="login-form" method="dialog">
+      <h2>Log in</h2>
+      <label>Name <select id="login-user"></select></label>
+      <label>PIN <input id="login-pin" type="password" inputmode="numeric" autocomplete="current-password" required></label>
+      <p id="login-error" class="error"></p>
+      <div class="row">
+        <button type="button" class="btn secondary" id="login-cancel">Cancel</button>
+        <button type="submit" class="btn">Log in</button>
+      </div>
+      <p class="switch" id="login-switch">New here? <button type="button" class="btn link" data-action="signup">Create an account</button></p>
+    </form>
+  </dialog>
+
+  <!-- Self sign-up, or an admin adding a user -->
+  <dialog id="signup-dialog">
+    <form id="signup-form" method="dialog">
+      <h2 id="signup-title">Create account</h2>
+      <label>Name <input id="signup-name" type="text" maxlength="100" autocomplete="username" required></label>
+      <label>PIN <input id="signup-pin" type="password" inputmode="numeric" maxlength="12" autocomplete="new-password" required></label>
+      <label>Confirm PIN <input id="signup-pin2" type="password" inputmode="numeric" maxlength="12" autocomplete="new-password" required></label>
+      <p class="hint">PIN must be 4–12 digits.</p>
+      <label class="check" id="signup-admin-row" hidden><input id="signup-admin" type="checkbox"> Make this user an admin</label>
+      <p id="signup-error" class="error"></p>
+      <div class="row">
+        <button type="button" class="btn secondary" id="signup-cancel">Cancel</button>
+        <button type="submit" class="btn" id="signup-submit">Create &amp; sign in</button>
+      </div>
+      <p class="switch" id="signup-switch">Already have an account? <button type="button" class="btn link" data-action="login">Log in</button></p>
+    </form>
+  </dialog>
+
+  <dialog id="pin-dialog">
+    <form id="pin-form" method="dialog">
+      <h2 id="pin-title">Reset PIN</h2>
+      <label>New PIN <input id="pin-new" type="password" inputmode="numeric" maxlength="12" autocomplete="new-password" required></label>
+      <label>Confirm new PIN <input id="pin-new2" type="password" inputmode="numeric" maxlength="12" autocomplete="new-password" required></label>
+      <p class="hint">PIN must be 4–12 digits.</p>
+      <p id="pin-error" class="error"></p>
+      <div class="row">
+        <button type="button" class="btn secondary" id="pin-cancel">Cancel</button>
+        <button type="submit" class="btn">Save PIN</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Admins: record the client's approval of a submitted diary -->
+  <dialog id="approve-dialog">
+    <form id="approve-form" method="dialog">
+      <h2>Client approval</h2>
+      <p class="readonly-note" id="approve-note"></p>
+      <label>Approved by (client representative) <input id="approve-name" type="text" maxlength="120" required></label>
+      <label>Date <input id="approve-date" type="date" required></label>
+      <p id="approve-error" class="error"></p>
+      <div class="row">
+        <button type="button" class="btn secondary" id="approve-cancel">Cancel</button>
+        <button type="submit" class="btn">Approve</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="confirm-dialog">
+    <form method="dialog">
+      <p id="confirm-message" class="confirm-message"></p>
+      <p id="confirm-detail" class="confirm-detail"></p>
+      <div class="row">
+        <button value="cancel" class="btn secondary">Cancel</button>
+        <button value="yes" class="btn" id="confirm-yes">Yes</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toast" class="toast"></div>
+  <script src="/static/app.js"></script>
+</body>
+</html>

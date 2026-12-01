@@ -1,0 +1,45 @@
+# How the app looks. Edit, save, push: changes on the next deploy.
+
+app_title: Daily Diary
+
+# Let people create their own account from the login screen (true | false).
+# The very first account is always made an admin. When false, only admins can add users.
+allow_signup: true
+
+# Buttons in the top bar, left to right. Available: refresh, install, theme, login
+header_buttons:
+  - refresh
+  - install
+  - theme
+  - login
+
+# How often (seconds) the Diaries list refreshes to show new and approved diaries
+refresh_seconds: 30
+
+# Theme colours (any CSS colour) — same emerald look as the Asphalt2000 Work Log
+theme:
+  primary: "#047857"
+  primary-dark: "#065f46"
+  primary-soft: "#d1fae5"
+  header: "#05070d"
+  background: "#eef0f6"
+  surface: "#ffffff"
+  text: "#1e2433"
+  muted: "#5b6478"
+  danger: "#dc2626"
+
+theme_dark:
+  primary: "#059669"
+  primary-dark: "#047857"
+  primary-soft: "rgba(16, 185, 129, .16)"
+  primary-ink: "#6ee7b7"
+  header: "#030407"
+  background: "#0a0e15"
+  grid: "rgba(255, 255, 255, .035)"
+  surface: "#121824"
+  hover: "#1a2230"
+  chip: "#1e2533"
+  border: "#253041"
+  text: "#e6e9f0"
+  muted: "#8d96aa"
+  danger: "#ef4444"

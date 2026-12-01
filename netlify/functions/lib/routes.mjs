@@ -1,0 +1,239 @@
+// Every /api endpoint.
+import { hashPin, makeToken, verifyPin } from "./auth.mjs";
+import { getForm, getLayout, getSections } from "./config.mjs";
+import { q, q1, DIARY_COLS, USER_COLS } from "./db.mjs";
+import {
+  PIN_RULE, adminUser, body, cleanDiary, currentUser, dateParam, fail, intParam, isoTs, str, today, userOut, utcNow,
+} from "./common.mjs";
+
+const routes = [];
+const route = (method, path, handler) => {
+  const keys = [];
+  const re = new RegExp("^" + path.replace(/\{(\w+)\}/g, (_, k) => { keys.push(k); return "([^/]+)"; }) + "$");
+  routes.push({ method, re, keys, handler });
+};
+
+export function match(method, path) {
+  let wrongMethod = false;
+  for (const r of routes) {
+    const m = path.match(r.re);
+    if (!m) continue;
+    if (r.method !== method) { wrongMethod = true; continue; }
+    return { handler: r.handler, params: Object.fromEntries(r.keys.map((k, i) => [k, decodeURIComponent(m[i + 1])])) };
+  }
+  return { status: wrongMethod ? 405 : 404 };
+}
+
+// ---------- shapes sent to the browser ----------
+const diaryOut = (d) => ({
+  id: d.id, user_id: d.user_id, date: d.date, data: d.data, status: d.status,
+  submitted_at: isoTs(d.submitted_at), approved_by: d.approved_by, approved_at: isoTs(d.approved_at),
+  client_name: d.client_name, client_date: d.client_date, updated_at: isoTs(d.updated_at),
+});
+
+/** One line per diary for the Diaries list. */
+function diarySummary(d) {
+  const data = d.data || {};
+  const people = (data.personnel || []).reduce((n, r) => n + (typeof r.number === "number" ? r.number : 0), 0);
+  const she = Object.values(data.she || {}).reduce((n, r) => n + (typeof r.number === "number" ? r.number : 0), 0);
+  return {
+    id: d.id, user_id: d.user_id, date: d.date, status: d.status, updated_at: isoTs(d.updated_at),
+    contract: data.contract?.contract ?? null, contract_no: data.contract?.contract_no ?? null, job_code: data.contract?.job_code ?? null,
+    plant: (data.plant || []).length, people, activities: (data.work || []).length, she_events: she,
+  };
+}
+
+async function getDiary(id) {
+  const d = await q1(`SELECT ${DIARY_COLS} FROM diaries WHERE id = $1`, [id]);
+  if (!d) fail(404, "Diary not found");
+  return d;
+}
+
+/** Users see their own diaries; admins see everyone's. */
+async function viewableDiary(req, id) {
+  const me = await currentUser(req);
+  const d = await getDiary(id);
+  if (d.user_id !== me.id && !me.is_admin) fail(403, "You can only see your own diaries");
+  return { me, d };
+}
+
+// ---------- public ----------
+route("GET", "/api/config", async () => ({ form: getForm(), sections: getSections(), layout: getLayout(), today: today() }));
+
+route("GET", "/api/users", async () =>
+  (await q(`SELECT ${USER_COLS} FROM users WHERE active ORDER BY lower(name)`)).map(userOut));
+
+route("POST", "/api/login", async ({ body: raw }) => {
+  const b = body(raw);
+  const user = await q1(`SELECT ${USER_COLS} FROM users WHERE id = $1`, [intParam(b.user_id, "user_id")]);
+  if (!user || !user.active || !(await verifyPin(String(b.pin ?? ""), user.pin_hash))) fail(401, "Wrong name or PIN");
+  return { token: makeToken(user.id), user: userOut(user) };
+});
+
+/** Shared by sign-up and admin "Add user". The very first user becomes an admin. */
+async function createUser(name, pin, isAdmin = false) {
+  name = name.split(/\s+/).filter(Boolean).join(" ");
+  if (!name) fail(422, "Please enter a name");
+  const existing = await q1("SELECT active FROM users WHERE lower(name) = lower($1)", [name]);
+  if (existing) fail(409, existing.active ? "That name is already taken" : "That name belongs to a removed user. An admin can restore them.");
+  const first = !(await q1("SELECT 1 AS x FROM users LIMIT 1"));
+  return q1(`INSERT INTO users (name, pin_hash, is_admin, created_at) VALUES ($1, $2, $3, $4) RETURNING ${USER_COLS}`,
+    [name, await hashPin(pin), isAdmin || first, utcNow()]);
+}
+
+route("POST", "/api/signup", async ({ body: raw }) => {
+  const b = body(raw);
+  const anyone = await q1("SELECT 1 AS x FROM users LIMIT 1");
+  if (getLayout().allow_signup === false && anyone) fail(403, "Ask an admin to add you");
+  const user = await createUser(str(b, "name", { min: 1, max: 100 }), str(b, "pin", { pattern: PIN_RULE }));
+  return { token: makeToken(user.id), user: userOut(user) };
+});
+
+// ---------- my diary for a day ----------
+// The logged-in user's diary for a date (null if not started), plus their latest earlier diary for "Copy from last diary".
+route("GET", "/api/my/diaries/{date}", async ({ req, params }) => {
+  const me = await currentUser(req);
+  const date = dateParam(params.date);
+  const d = await q1(`SELECT ${DIARY_COLS} FROM diaries WHERE user_id = $1 AND date = $2`, [me.id, date]);
+  const prev = await q1(`SELECT ${DIARY_COLS} FROM diaries WHERE user_id = $1 AND date < $2 ORDER BY date DESC LIMIT 1`, [me.id, date]);
+  return { diary: d ? diaryOut(d) : null, previous: prev ? { id: prev.id, date: prev.date, data: prev.data } : null };
+});
+
+// Save (create or update) the logged-in user's draft for a date. Submitted diaries are locked.
+route("PUT", "/api/my/diaries/{date}", async ({ req, params, body: raw }) => {
+  const me = await currentUser(req);
+  const date = dateParam(params.date);
+  if (date > today()) fail(422, "You can't fill in a diary for a future date");
+  const data = cleanDiary(body(raw).data);
+  const existing = await q1(`SELECT ${DIARY_COLS} FROM diaries WHERE user_id = $1 AND date = $2`, [me.id, date]);
+  if (existing && existing.status !== "draft") fail(409, "This diary has been submitted and is locked. An admin can reopen it.");
+  const now = utcNow();
+  const row = existing
+    ? await q1(`UPDATE diaries SET data = $1::jsonb, updated_at = $2 WHERE id = $3 RETURNING ${DIARY_COLS}`, [JSON.stringify(data), now, existing.id])
+    : await q1(`INSERT INTO diaries (user_id, date, data, status, created_at, updated_at) VALUES ($1, $2, $3::jsonb, 'draft', $4, $4)
+                RETURNING ${DIARY_COLS}`, [me.id, date, JSON.stringify(data), now]);
+  return diaryOut(row);
+});
+
+// Submit = the user signs it off as an accurate record (the "Construction Manager" signature). Locks it.
+route("POST", "/api/diaries/{id}/submit", async ({ req, params }) => {
+  const me = await currentUser(req);
+  const d = await getDiary(intParam(params.id, "id"));
+  if (d.user_id !== me.id) fail(403, "You can only submit your own diary");
+  if (d.status !== "draft") fail(409, "This diary has already been submitted");
+  const data = cleanDiary(d.data, { strict: true });
+  const now = utcNow();
+  return diaryOut(await q1(`UPDATE diaries SET data = $1::jsonb, status = 'submitted', submitted_at = $2, updated_at = $2 WHERE id = $3
+                            RETURNING ${DIARY_COLS}`, [JSON.stringify(data), now, d.id]));
+});
+
+// ---------- viewing diaries ----------
+// ?user_id=&from=&to=&status=  Users only ever get their own; admins get everyone's (or one user's).
+route("GET", "/api/diaries", async ({ req, url }) => {
+  const me = await currentUser(req);
+  const where = [], args = [];
+  const add = (sql, v) => { args.push(v); where.push(sql.replace("?", `$${args.length}`)); };
+  const userId = url.searchParams.get("user_id");
+  if (!me.is_admin) add("d.user_id = ?", me.id);
+  else if (userId) add("d.user_id = ?", intParam(userId, "user_id"));
+  for (const [key, sql] of [["from", "d.date >= ?"], ["to", "d.date <= ?"]]) {
+    const v = url.searchParams.get(key);
+    if (v) add(sql, dateParam(v, key));
+  }
+  const status = url.searchParams.get("status");
+  if (status) {
+    if (!["draft", "submitted", "approved"].includes(status)) fail(422, "status must be draft, submitted or approved");
+    add("d.status = ?", status);
+  }
+  const rows = await q(`SELECT ${DIARY_COLS.replace(/(^|,\s*)(\w+)/g, "$1d.$2")} FROM diaries d JOIN users u ON u.id = d.user_id
+                        WHERE u.active ${where.length ? "AND " + where.join(" AND ") : ""} ORDER BY d.date DESC, lower(u.name) LIMIT 500`, args);
+  return rows.map(diarySummary);
+});
+
+route("GET", "/api/diaries/{id}", async ({ req, params }) => {
+  const { d } = await viewableDiary(req, intParam(params.id, "id"));
+  return diaryOut(d);
+});
+
+// ---------- admin ----------
+// Client approval: an admin records who approved it for the client, and when.
+route("POST", "/api/diaries/{id}/approve", async ({ req, params, body: raw }) => {
+  const me = await adminUser(req);
+  const b = body(raw);
+  const d = await getDiary(intParam(params.id, "id"));
+  if (d.status === "draft") fail(409, "Only submitted diaries can be approved");
+  const client = str(b, "client_name", { min: 1, max: 120 }).trim();
+  const date = b.client_date ? dateParam(b.client_date, "client_date") : today();
+  const now = utcNow();
+  return diaryOut(await q1(`UPDATE diaries SET status = 'approved', approved_by = $1, approved_at = $2, client_name = $3, client_date = $4,
+                            updated_at = $2 WHERE id = $5 RETURNING ${DIARY_COLS}`, [me.id, now, client, date, d.id]));
+});
+
+// Reopen: back to draft so its author can correct it (removes the sign-off and any approval).
+route("POST", "/api/diaries/{id}/reopen", async ({ req, params }) => {
+  await adminUser(req);
+  const d = await getDiary(intParam(params.id, "id"));
+  return diaryOut(await q1(`UPDATE diaries SET status = 'draft', submitted_at = NULL, approved_by = NULL, approved_at = NULL,
+                            client_name = NULL, client_date = NULL, updated_at = $1 WHERE id = $2 RETURNING ${DIARY_COLS}`, [utcNow(), d.id]));
+});
+
+route("DELETE", "/api/diaries/{id}", async ({ req, params }) => {
+  await adminUser(req);
+  const gone = await q("DELETE FROM diaries WHERE id = $1 RETURNING id", [intParam(params.id, "id")]);
+  if (!gone.length) fail(404, "Diary not found");
+  return { ok: true };
+});
+
+route("GET", "/api/admin/users", async ({ req }) => {
+  await adminUser(req);
+  const counts = Object.fromEntries((await q("SELECT user_id, count(*)::int AS n FROM diaries GROUP BY user_id")).map((r) => [r.user_id, r.n]));
+  return (await q(`SELECT ${USER_COLS} FROM users ORDER BY active DESC, lower(name)`))
+    .map((u) => ({ ...userOut(u), active: u.active, diaries: counts[u.id] ?? 0 }));
+});
+
+route("POST", "/api/admin/users", async ({ req, body: raw }) => {
+  await adminUser(req);
+  const b = body(raw);
+  return userOut(await createUser(str(b, "name", { min: 1, max: 100 }), str(b, "pin", { pattern: PIN_RULE }), b.is_admin === true));
+});
+
+route("PUT", "/api/admin/users/{id}/pin", async ({ req, params, body: raw }) => {
+  await adminUser(req);
+  const pin = str(body(raw), "pin", { pattern: PIN_RULE });
+  const gone = await q("UPDATE users SET pin_hash = $1 WHERE id = $2 RETURNING id", [await hashPin(pin), intParam(params.id, "id")]);
+  if (!gone.length) fail(404, "User not found");
+  return { ok: true };
+});
+
+const activeAdmins = async () => (await q1("SELECT count(*)::int AS n FROM users WHERE is_admin AND active")).n;
+
+route("PUT", "/api/admin/users/{id}/admin", async ({ req, params, body: raw }) => {
+  const me = await adminUser(req);
+  const make = body(raw).is_admin === true;
+  const id = intParam(params.id, "id");
+  if (!make && id === me.id) fail(400, "You can't remove your own admin rights");
+  if (!make && (await activeAdmins()) <= 1) fail(400, "There must be at least one admin");
+  const u = await q1(`UPDATE users SET is_admin = $1 WHERE id = $2 RETURNING ${USER_COLS}`, [make, id]);
+  if (!u) fail(404, "User not found");
+  return userOut(u);
+});
+
+// Remove hides the user and blocks their login, but keeps their diaries (restore brings them back).
+route("DELETE", "/api/admin/users/{id}", async ({ req, params }) => {
+  const me = await adminUser(req);
+  const id = intParam(params.id, "id");
+  if (id === me.id) fail(400, "You can't remove yourself");
+  const u = await q1(`SELECT ${USER_COLS} FROM users WHERE id = $1`, [id]);
+  if (!u) fail(404, "User not found");
+  if (u.is_admin && (await activeAdmins()) <= 1) fail(400, "You can't remove the last admin");
+  await q("UPDATE users SET active = FALSE WHERE id = $1", [id]);
+  return { ok: true };
+});
+
+route("POST", "/api/admin/users/{id}/restore", async ({ req, params }) => {
+  await adminUser(req);
+  const gone = await q("UPDATE users SET active = TRUE WHERE id = $1 RETURNING id", [intParam(params.id, "id")]);
+  if (!gone.length) fail(404, "User not found");
+  return { ok: true };
+});
+

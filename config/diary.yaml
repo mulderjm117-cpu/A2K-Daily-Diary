@@ -1,0 +1,103 @@
+# The daily diary form, section by section (based on the paper form QUA-CG-TMP-125 Contract Daily Diary).
+# Edit, save, push to GitHub: the app's form changes on the next deploy. No code changes needed.
+#
+# Section types:
+#   fields       a group of single boxes (e.g. contract details, weather)
+#   table        rows the user adds as needed (e.g. plant, personnel). min_rows = empty rows shown to start with.
+#                copy_forward: true -> "Copy from my last diary" fills it from the previous day (plant and crews repeat)
+#   fixed_table  set rows with labels (e.g. SHE: near misses / incidents / reportable)
+#
+# Column / field types:
+#   text | number | integer | yesno | select (needs options:) | comment (multi-line)
+#   required: true   must be filled in before the diary can be submitted
+#   unit: "mm"       shown after the box
+#   suggestions: [...]  quick picks shown under a text box (the user can still type anything)
+#   width: 1-4       relative column width in tables (default 2)
+#   total: true      table footer shows the column total (number / integer columns)
+
+form:
+  title: Contract Daily Diary
+  doc_no: QUA-CG-TMP-125
+  rev_no: "04"
+  rev_date: "07/05/2026"
+  company: Civils 2000 Group
+
+sections:
+  - key: contract
+    type: fields
+    title: Contract
+    fields:
+      - { key: contract, label: Contract, type: text, required: true }
+      - { key: contract_no, label: Contract No, type: text }
+      - { key: job_code, label: Job Code, type: text }
+    copy_forward: true
+
+  - key: weather
+    type: fields
+    title: Weather
+    fields:
+      - { key: weather, label: Weather, type: text, suggestions: [Sunny, Partly cloudy, Overcast, Light rain, Heavy rain, Windy] }
+      - { key: rain, label: Rain, type: number, unit: mm, min: 0 }
+      - { key: wind, label: Wind, type: number, unit: km/h, min: 0 }
+      - { key: temp_min, label: Min temp, type: number, unit: °C }
+      - { key: temp_max, label: Max temp, type: number, unit: °C }
+
+  - key: plant
+    type: table
+    title: Plant
+    min_rows: 3
+    copy_forward: true
+    columns:
+      - { key: item, label: Plant item, type: text, width: 3 }
+      - { key: plant_no, label: Plant No., type: text }
+      - { key: supplier, label: Supplier, type: text }
+      - { key: location, label: Location, type: text, width: 3 }
+      - { key: working, label: Working?, type: yesno, width: 1 }
+
+  - key: personnel
+    type: table
+    title: Personnel on site
+    min_rows: 3
+    copy_forward: true
+    columns:
+      - { key: company, label: Company, type: text, width: 3 }
+      - { key: location, label: Location, type: text, width: 3 }
+      - { key: number, label: No., type: integer, min: 0, width: 1, total: true }
+
+  - key: materials
+    type: table
+    title: Materials delivered
+    min_rows: 2
+    columns:
+      - { key: material, label: Material, type: text, width: 3 }
+      - { key: supplier, label: Supplier, type: text }
+      - { key: quantity, label: Quantity, type: text }
+
+  - key: she
+    type: fixed_table
+    title: SHE
+    rows:
+      - { key: near_misses, label: Near misses }
+      - { key: incidents, label: Incidents }
+      - { key: reportable, label: Reportable / LTIs }
+    columns:
+      - { key: number, label: No., type: integer, min: 0, width: 1 }
+      - { key: details, label: Details, type: text, width: 4 }
+
+  - key: work
+    type: table
+    title: Work in progress
+    min_rows: 3
+    numbered: true
+    columns:
+      - { key: activity, label: Activity, type: text, width: 3 }
+      - { key: boq_item, label: BOQ Item No, type: text, width: 1 }
+      - { key: production, label: Production / Qty completed, type: text }
+      - { key: issues, label: Issues / Delays, type: text, width: 3 }
+      - { key: inspections, label: Inspections / Tests conducted, type: text, width: 3 }
+
+  - key: remarks
+    type: fields
+    title: Remarks
+    fields:
+      - { key: remarks, label: Remarks, type: comment, max_length: 2000 }
