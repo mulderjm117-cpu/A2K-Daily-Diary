@@ -5,7 +5,7 @@ app_title: Daily Diary
 # The other Asphalt2000 app, shown next to this app's name in the top bar (tap to switch). Delete to hide.
 linked_app:
   name: Work Log
-  url: https://roadsmart-app.netlify.app
+  url: https://a2k-work-log.netlify.app
 
 # Let people create their own account from the login screen (true | false).
 # The very first account is always made an admin. When false, only admins can add users.
