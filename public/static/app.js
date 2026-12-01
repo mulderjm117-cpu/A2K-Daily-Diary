@@ -64,6 +64,18 @@ async function api(path, options = {}) {
   return body;
 }
 
+
+// The other Asphalt2000 app (layout.yaml linked_app), next to this app's name: one tap to switch, same tab.
+function showLinkedApp() {
+  const link = document.getElementById("linked-app"), app = state.config.layout.linked_app;
+  if (!link) return;
+  link.hidden = !app?.url;
+  if (!app?.url) return;
+  link.href = app.url;
+  link.textContent = app.name || "Other app";
+  link.title = `Switch to ${app.name || "the other app"}`;
+}
+
 // ---------- light / dark ----------
 const prefersDark = matchMedia("(prefers-color-scheme: dark)");
 const themeMode = () => localStorage.getItem("themeMode") || (prefersDark.matches ? "dark" : "light");
@@ -96,6 +108,7 @@ async function installApp() {
 const ICON_REFRESH = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>`;
 const ICON_MOON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>`;
 const ICON_SUN = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>`;
+const ICON_LOGOUT = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/></svg>`;
 const initials = (name) => (name || "?").trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join("").toUpperCase();
 
 const ICON_SHARE = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3"/><path d="M7 8l5-5 5 5"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/></svg>`;
@@ -134,7 +147,7 @@ const HEADER_BUTTONS = {
   },
   login: () => state.me
     ? `<span class="avatar-btn" style="--av:var(--primary)" title="Logged in as ${esc(state.me.name)}">${esc(initials(state.me.name))}</span>
-       <button class="btn small" data-action="logout">Log out</button>`
+       <button class="btn small icon-phone" data-action="logout" title="Log out" aria-label="Log out">${ICON_LOGOUT}<span class="btn-label">Log out</span></button>`
     : `<button class="btn small" data-action="login">Log in</button>`,
 };
 function renderHeader() {
@@ -397,13 +410,26 @@ function diaryView(d, { print = false } = {}) {
     ${body}
     <div class="dv-signoff">
       <p class="signoff-text">The above is accepted as an accurate record of the events on site for this day:</p>
-      <div class="dv-signs">
+      ${print ? signatureBoxes(d) : `<div class="dv-signs">
         <div><span class="dv-label">Construction Manager</span><span class="dv-value">${d.submitted_at ? esc(userName(d.user_id)) : ""}</span></div>
         <div><span class="dv-label">Date</span><span class="dv-value">${esc(fmtShort(d.submitted_at))}</span></div>
       </div>
-      ${d.status === "draft" ? `<p class="readonly-note">Draft: not yet signed off.</p>` : ""}
+      ${d.status === "draft" ? `<p class="readonly-note">Draft: not yet signed off.</p>` : ""}`}
     </div>
   </div>`;
+}
+
+// Printed / PDF only: room for wet signatures and dates, for the user (Construction Manager) and the client.
+// The user's name is filled in once the diary is submitted; everything else is left blank to sign by hand.
+function signatureBoxes(d) {
+  const box = (title, name) => `<div class="sig-box">
+      <div class="sig-title">${title}</div>
+      <div class="sig-line"><span class="dv-label">Name</span><span class="sig-fill">${name ? esc(name) : ""}</span></div>
+      <div class="sig-line sig-sign"><span class="dv-label">Signature</span><span class="sig-fill"></span></div>
+      <div class="sig-line"><span class="dv-label">Date</span><span class="sig-fill"></span></div>
+    </div>`;
+  return `<div class="sig-boxes">${box("Construction Manager", d.submitted_at ? userName(d.user_id) : "")}${box("Client", "")}</div>
+    ${d.status === "draft" ? `<p class="readonly-note">Draft: not yet submitted in the app.</p>` : ""}`;
 }
 
 // One button, two choices: PDF (the browser's print → Save as PDF) or an Excel file
@@ -783,6 +809,7 @@ $("#pin-cancel").addEventListener("click", () => $("#pin-dialog").close());
   try {
     state.config = await api("/api/config");
     document.title = layout().app_title || "Daily Diary";
+  showLinkedApp();
     applyTheme();
     await refresh();
   } catch (err) {

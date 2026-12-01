@@ -551,3 +551,20 @@ tr.has-comment td { border-bottom-color: transparent; }
 .due-add { padding-top: 12px; border-top: 1px solid var(--border); }
 .due-add { grid-template-columns: 1fr auto; }
 #duedates-dialog { width: min(92vw, 420px); }
+
+/* ---------- link to the other app (layout.yaml linked_app), next to this app's name ---------- */
+.brand-link {
+  font-family: var(--heading-font); font-weight: 600; font-size: 1.05rem; line-height: 1.1; white-space: nowrap;
+  color: rgba(255, 255, 255, .58); text-decoration: none;
+  padding: 4px 0 4px 12px; border-left: 1px solid rgba(255, 255, 255, .25);
+}
+.brand-link::after { content: " ›"; }
+.brand-link:hover, .brand-link:focus-visible { color: #fff; outline: none; }
+/* Phones: the other app's name sits small under this app's name, so the top bar stays one line */
+@media (max-width: 600px) {
+  .topbar h1.brand:has(.brand-link:not([hidden])) { display: grid; grid-template-columns: auto auto; column-gap: 8px; row-gap: 1px; align-items: center; }
+  .topbar h1.brand:has(.brand-link:not([hidden])) .brand-logo { grid-row: span 2; }
+  .topbar h1.brand:has(.brand-link:not([hidden])) .brand-text { white-space: nowrap; max-width: none; align-self: end; }
+  .brand-link { font-size: .74rem; padding: 0; border-left: 0; align-self: start; }
+}
+@media (max-width: 420px) { .topbar h1.brand:has(.brand-link:not([hidden])) { column-gap: 6px; } .brand-link { font-size: .7rem; } }

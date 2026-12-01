@@ -11,7 +11,8 @@ The **Contract Daily Diary** (QUA-CG-TMP-125) as a phone/computer app, so each d
 - **Submit diary** signs it off as an accurate record (the Construction Manager signature, with your name and the date) and locks it. Required boxes (Contract) must be filled in first.
 - **My diaries / All diaries:** users see their own diaries; admins see everyone's, filtered by person, dates and status (Draft / Submitted), with plant, people, activities and SHE counts at a glance.
 - **Admins** can **Reopen** a submitted diary so its author can correct it, or delete it. **Manage users** adds users, resets PINs, makes/removes admins and removes/restores users (their diaries are kept). Client signatures are handled outside the app.
-- **Print / Export ▾** offers two choices: **Print / Save as PDF** (laid out like the paper form, A4 landscape, with the sign-off) or **Download Excel (.xlsx)** (the same diary as a spreadsheet).
+- **Print / Export ▾** offers two choices: **Print / Save as PDF** (laid out like the paper form, A4 landscape, ending with signature boxes for the Construction Manager and the Client: name, signature and date, to sign by hand) or **Download Excel (.xlsx)** (the same diary as a spreadsheet).
+- **Switch apps:** the top bar shows **Work Log ›** next to the title; tap it to open the Asphalt2000 Work Log in the same tab (set in `config/layout.yaml` → `linked_app`).
 - **Share (admins):** the Share button in the top bar opens the phone's share menu, or copies the app's link on a computer.
 
 ## Changing the form

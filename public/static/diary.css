@@ -92,7 +92,15 @@ tr.clickable { cursor: pointer; }
   .print-area th { background: #e5e7eb !important; color: #000; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .print-area tr.blank td { height: 16pt; }
   .print-area .signoff-text { color: #c00; }
-  .print-area .dv-signs > div { border-bottom: 1px solid #000; padding-bottom: 14pt; }
+  /* Signature boxes: the user's and the client's, each with name, signature and date lines */
+  .print-area .dv-signoff { break-inside: avoid; page-break-inside: avoid; margin-top: 6pt; }
+  .print-area .sig-boxes { display: grid; grid-template-columns: 1fr 1fr; gap: 18pt; }
+  .print-area .sig-box { border: 1px solid #000; padding: 8pt 12pt 10pt; }
+  .print-area .sig-title { font-weight: 700; font-size: 11pt; margin-bottom: 4pt; }
+  .print-area .sig-line { display: flex; align-items: flex-end; gap: 8pt; margin-top: 12pt; }
+  .print-area .sig-line .dv-label { width: 52pt; flex: none; font-size: 8pt; color: #000; }
+  .print-area .sig-fill { flex: 1; border-bottom: 1px solid #000; min-height: 16pt; font-weight: 600; padding: 0 2pt 2pt; }
+  .print-area .sig-sign .sig-fill { min-height: 40pt; } /* tall: room to sign */
 }
 
 /* Narrow phones: the top bar keeps Log out and drops the initials badge so nothing spills sideways */
@@ -100,3 +108,5 @@ tr.clickable { cursor: pointer; }
 
 /* Unit drop-down (every material row has its own); "+ Other unit…" reveals a box to type a new one */
 .unit-pick { display: grid; gap: 6px; }
+/* The very narrowest phones (≤350px): drop Install from the top bar (it's also in the browser's menu) */
+@media (max-width: 350px) { .header-buttons [data-action="install-app"] { display: none; } }
