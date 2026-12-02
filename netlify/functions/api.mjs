@@ -1,5 +1,5 @@
 // Daily Diary API: one Netlify Function that answers every /api/... request (endpoints in lib/routes.mjs).
-import { HttpError } from "./lib/common.mjs";
+import { HttpError, currentUser } from "./lib/common.mjs";
 import { match } from "./lib/routes.mjs";
 
 const json = (status, data) => new Response(JSON.stringify(data), {
@@ -18,6 +18,8 @@ export default async function handler(req) {
     }
   }
   try {
+    // Nothing is visible without logging in: every endpoint except the sign-in ones needs a valid login.
+    if (!found.isPublic) await currentUser(req);
     const result = await found.handler({ req, url, params: found.params, body });
     return result instanceof Response ? result : json(200, result);
   } catch (e) {

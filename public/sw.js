@@ -1,5 +1,5 @@
 // Service worker: makes the app installable and lets the shell open offline. Network-first.
-const CACHE = "diary-v4";
+const CACHE = "diary-v5";
 const SHELL = ["/", "/static/styles.css", "/static/diary.css", "/static/app.js", "/static/manifest.json", "/static/brand/asphalt2000-logo.png"];
 
 self.addEventListener("install", (e) => {

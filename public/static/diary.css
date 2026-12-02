@@ -110,3 +110,14 @@ tr.clickable { cursor: pointer; }
 .unit-pick { display: grid; gap: 6px; }
 /* The very narrowest phones (≤350px): drop Install from the top bar (it's also in the browser's menu) */
 @media (max-width: 350px) { .header-buttons [data-action="install-app"] { display: none; } }
+
+/* Signed out: a single sign-in card (nothing else is shown until you log in) */
+.signin-card { max-width: 460px; margin: 48px auto; text-align: center; }
+.signin-card .row { justify-content: center; flex-wrap: wrap; }
+.signin-notice { background: var(--primary-soft); color: var(--primary-ink, inherit); border-radius: 10px; padding: 10px 12px; font-weight: 600; }
+
+/* Manage users: sign-ups waiting for approval */
+.pending-list { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 8px; }
+.pending-list li { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; }
+.pending-list .row { margin: 0; gap: 8px; }

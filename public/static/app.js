@@ -151,7 +151,8 @@ const HEADER_BUTTONS = {
     : `<button class="btn small" data-action="login">Log in</button>`,
 };
 function renderHeader() {
-  $("#header-buttons").innerHTML = (layout().header_buttons || Object.keys(HEADER_BUTTONS)).map((b) => HEADER_BUTTONS[b]?.() || "").join("");
+  const buttons = state.token ? layout().header_buttons || Object.keys(HEADER_BUTTONS) : ["install", "theme", "login"];
+  $("#header-buttons").innerHTML = buttons.map((b) => HEADER_BUTTONS[b]?.() || "").join("");
 }
 function renderTabs() {
   const tab = (key, label) => `<button class="tab ${state.activeTab === key ? "active" : ""}" data-tab="${key}">${label}</button>`;
@@ -564,7 +565,15 @@ async function diaryAction(kind) {
 
 // ---------- Manage users (admins) ----------
 function adminHtml() {
-  const rows = state.adminUsers.map((u) => `<tr class="${u.active ? "" : "removed"}">
+  const waiting = state.adminUsers.filter((u) => u.active && !u.approved);
+  const pending = waiting.length ? `<section class="card pending-card">
+    <h2>Waiting for approval <span class="tab-count">${waiting.length}</span></h2>
+    <p class="readonly-note">These people created an account. They can't see anything until you approve them.</p>
+    <ul class="pending-list">${waiting.map((u) => `<li><strong>${esc(u.name)}</strong>
+      <span class="row"><button class="btn small" data-action="approve-user" data-id="${u.id}">Approve</button>
+      <button class="btn small danger" data-action="reject-user" data-id="${u.id}">Reject</button></span></li>`).join("")}</ul>
+  </section>` : "";
+  const rows = state.adminUsers.filter((u) => u.approved || !u.active).map((u) => `<tr class="${u.active ? "" : "removed"}">
       <td data-label="Name">${esc(u.name)}${u.id === state.me.id ? ' <span class="readonly-note">(you)</span>' : ""}</td>
       <td data-label="Role">${u.is_admin ? '<span class="badge admin">Admin</span>' : '<span class="badge">User</span>'}</td>
       <td data-label="Diaries" class="num">${u.diaries}</td>
@@ -575,7 +584,7 @@ function adminHtml() {
            <button class="btn small danger" data-action="remove-user" data-id="${u.id}">Remove</button>`}`
         : `<button class="btn small secondary" data-action="restore-user" data-id="${u.id}">Restore</button>`}</td>
     </tr>`).join("");
-  return `<section class="card">
+  return `${pending}<section class="card">
     <div class="card-head"><h2>Users</h2><button class="btn small" data-action="add-user">+ Add user</button></div>
     <div class="table-wrap"><table class="stack"><thead><tr><th>Name</th><th>Role</th><th class="num">Diaries</th><th>Status</th><th></th></tr></thead>
       <tbody>${rows || '<tr><td colspan="5" class="empty">No users.</td></tr>'}</tbody></table></div>
@@ -591,6 +600,13 @@ async function userAction(kind, id) {
       await api(`/api/admin/users/${id}`, { method: "DELETE" });
     } else if (kind === "restore-user") {
       await api(`/api/admin/users/${id}/restore`, { method: "POST" });
+    } else if (kind === "approve-user") {
+      await api(`/api/admin/users/${id}/approve`, { method: "POST" });
+      toast(`${u.name} approved. They can log in now.`);
+    } else if (kind === "reject-user") {
+      if (!(await confirmDialog(`Reject ${u.name}'s account?`, "The account is deleted. They can sign up again if it was a mistake.", { danger: true, yes: "Reject" }))) return;
+      await api(`/api/admin/users/${id}/reject`, { method: "DELETE" });
+      toast(`Rejected ${u.name}`);
     } else if (kind === "toggle-admin") {
       await api(`/api/admin/users/${id}/admin`, { method: "PUT", body: JSON.stringify({ is_admin: !u.is_admin }) });
     }
@@ -624,25 +640,31 @@ async function submitResetPin(e) {
 function openLogin() {
   $("#signup-dialog").close();
   $("#login-switch").hidden = layout().allow_signup === false;
-  $("#login-user").innerHTML = state.users.map((u) => `<option value="${u.id}">${esc(u.name)}</option>`).join("");
+  const name = $("#login-user");
+  name.value = localStorage.getItem("lastName") || "";
   $("#login-pin").value = "";
-  $("#login-error").textContent = state.users.length ? "" : "No accounts yet. Create the first one (it becomes the admin).";
+  $("#login-error").textContent = "";
   $("#login-dialog").showModal();
-  $("#login-pin").focus();
+  (name.value ? $("#login-pin") : name).focus();
 }
 async function submitLogin(e) {
   e.preventDefault();
   try {
-    signIn(await api("/api/login", { method: "POST", body: JSON.stringify({ user_id: Number($("#login-user").value), pin: $("#login-pin").value }) }));
+    signIn(await api("/api/login", { method: "POST", body: JSON.stringify({ name: $("#login-user").value.trim(), pin: $("#login-pin").value }) }));
     $("#login-dialog").close();
   } catch (err) { $("#login-error").textContent = err.message; }
 }
-function signIn(res) {
+async function signIn(res) {
   state.token = res.token;
   state.me = res.user;
+  signupNotice = "";
   localStorage.setItem("token", res.token);
   localStorage.setItem("me", JSON.stringify(res.user));
-  toast(`Welcome, ${res.user.name}`);
+  localStorage.setItem("lastName", res.user.name);
+  try { await loadConfig(); } catch (err) { toast(err.message); } // the full form, now that we're logged in
+  const waiting = res.pending_approvals || 0;
+  toast(waiting ? `Welcome, ${res.user.name}. ${waiting} ${waiting === 1 ? "person is" : "people are"} waiting for approval (Manage users).`
+    : `Welcome, ${res.user.name}`);
   selectTab("diary");
 }
 
@@ -652,7 +674,7 @@ function openSignup({ byAdmin = false } = {}) {
   $("#login-dialog").close();
   $("#signup-form").reset();
   $("#signup-title").textContent = byAdmin ? "Add user" : "Create account";
-  $("#signup-submit").textContent = byAdmin ? "Add user" : "Create & log in";
+  $("#signup-submit").textContent = byAdmin ? "Add user" : "Create account";
   $("#signup-admin-row").hidden = !byAdmin;
   $("#signup-switch").hidden = byAdmin;
   $("#signup-error").textContent = "";
@@ -676,32 +698,57 @@ async function submitSignup(e) {
     } else {
       const res = await api("/api/signup", { method: "POST", body: JSON.stringify({ name, pin }) });
       $("#signup-dialog").close();
-      signIn(res);
+      if (res.token) return signIn(res); // the very first account: the admin, approved straight away
+      localStorage.setItem("lastName", res.name);
+      signupNotice = res.message; // stays signed out until an admin approves
+      render();
+      toast(res.message);
     }
   } catch (e2) { err(e2.message); }
 }
 
-function logout(announce = true) {
+async function logout(announce = true) {
+  if (!state.token && !announce) return; // already signed out
+  if (state.token) await flushSave().catch(() => {}); // don't lose the last few seconds of typing
   state.token = state.me = null;
-  state.mine = null;
-  state.viewing = null;
   localStorage.removeItem("token");
   localStorage.removeItem("me");
-  selectTab("diary");
+  // Forget everything that was loaded, so nothing stays on the page
+  Object.assign(state, { users: [], mine: null, viewing: null, draft: {}, diaries: [], adminUsers: [], activeTab: "diary",
+    save: { pending: false, saving: false, error: "", savedAt: null } });
+  document.querySelectorAll("dialog[open]").forEach((d) => d.close());
+  try { await loadConfig(); } catch { /* keep the old title/theme */ }
+  render();
   if (announce) toast("Logged out");
+  else openLogin();
 }
 
 // ---------- loading & rendering ----------
 async function loadData() {
+  if (!state.token) return; // signed out: nothing is loaded (the server refuses anyway)
   state.users = await api("/api/users");
-  if (!state.me) { state.activeTab = "diary"; return; }
   if (state.activeTab === "admin" && !isAdmin()) state.activeTab = "diary";
   if (state.activeTab === "diary") await loadMine();
   else if (state.activeTab === "diaries") await loadDiaries();
   else if (state.activeTab === "admin") state.adminUsers = await api("/api/admin/users");
 }
 
+// Signed out: only the top bar (theme, install, log in) and a sign-in card. No tabs, no form, no data.
+let signupNotice = ""; // "Account created; waiting for approval" after someone signs up
+function renderSignedOut() {
+  renderHeader();
+  $("#tabs").innerHTML = "";
+  $("#content").innerHTML = `<section class="card signin-card">
+      <h2>Sign in</h2>
+      <p class="readonly-note">Log in with your name and PIN to fill in or see diaries.</p>
+      ${signupNotice ? `<p class="signin-notice">${esc(signupNotice)}</p>` : ""}
+      <div class="row"><button class="btn" data-action="login">Log in</button>
+        ${layout().allow_signup === false ? "" : '<button class="btn secondary" data-action="signup">Create an account</button>'}</div>
+    </section>`;
+}
+
 function render() {
+  if (!state.token) return renderSignedOut();
   renderHeader();
   renderTabs();
   const html = state.activeTab === "diaries" ? diariesHtml() : state.activeTab === "admin" ? adminHtml() : myDiaryHtml();
@@ -793,6 +840,8 @@ document.addEventListener("click", (e) => {
     "toggle-admin": () => userAction("toggle-admin", id),
     "remove-user": () => userAction("remove-user", id),
     "restore-user": () => userAction("restore-user", id),
+    "approve-user": () => userAction("approve-user", id),
+    "reject-user": () => userAction("reject-user", id),
   })[btn.dataset.action]?.();
 });
 
@@ -803,15 +852,26 @@ $("#signup-cancel").addEventListener("click", () => $("#signup-dialog").close())
 $("#pin-form").addEventListener("submit", submitResetPin);
 $("#pin-cancel").addEventListener("click", () => $("#pin-dialog").close());
 
+async function loadConfig() {
+  state.config = await api("/api/config");
+  document.title = layout().app_title || "Daily Diary";
+  showLinkedApp();
+  applyTheme();
+}
+
 // ---------- start ----------
 (async function init() {
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
   try {
-    state.config = await api("/api/config");
-    document.title = layout().app_title || "Daily Diary";
-  showLinkedApp();
-    applyTheme();
-    await refresh();
+    await loadConfig();
+    if (state.token && state.config.signed_out) { // the saved login has expired or the account was removed
+      await logout(false);
+    } else if (state.token) {
+      await refresh();
+    } else {
+      render();
+      openLogin();
+    }
   } catch (err) {
     $("#content").innerHTML = `<p class="error">Could not reach the server: ${esc(err.message)}</p>`;
   }

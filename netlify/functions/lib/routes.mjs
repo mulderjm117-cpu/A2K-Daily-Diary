@@ -4,14 +4,15 @@ import { getForm, getLayout, getSections } from "./config.mjs";
 import { q, q1, DIARY_COLS, USER_COLS } from "./db.mjs";
 import { exportDiary } from "./export.mjs";
 import {
-  PIN_RULE, adminUser, body, cleanDiary, currentUser, dateParam, fail, intParam, isoTs, str, today, userOut, utcNow,
+  PIN_RULE, adminUser, body, cleanDiary, currentUser, loginByName, optionalUser, dateParam, fail, intParam, isoTs, str, today, userOut, utcNow,
 } from "./common.mjs";
 
 const routes = [];
-const route = (method, path, handler) => {
+// Every route needs a login (checked in api.mjs) unless registered with { isPublic: true }.
+const route = (method, path, handler, { isPublic = false } = {}) => {
   const keys = [];
   const re = new RegExp("^" + path.replace(/\{(\w+)\}/g, (_, k) => { keys.push(k); return "([^/]+)"; }) + "$");
-  routes.push({ method, re, keys, handler });
+  routes.push({ method, re, keys, handler, isPublic });
 };
 
 export function match(method, path) {
@@ -20,7 +21,7 @@ export function match(method, path) {
     const m = path.match(r.re);
     if (!m) continue;
     if (r.method !== method) { wrongMethod = true; continue; }
-    return { handler: r.handler, params: Object.fromEntries(r.keys.map((k, i) => [k, decodeURIComponent(m[i + 1])])) };
+    return { handler: r.handler, isPublic: r.isPublic, params: Object.fromEntries(r.keys.map((k, i) => [k, decodeURIComponent(m[i + 1])])) };
   }
   return { status: wrongMethod ? 405 : 404 };
 }
@@ -85,39 +86,53 @@ async function viewableDiary(req, id) {
   return { me, d };
 }
 
-// ---------- public ----------
-route("GET", "/api/config", async () => ({ form: getForm(), sections: getSections(), layout: getLayout(), today: today(), units: await allUnits() }));
+// ---------- config (public: the sign-in screen needs the title and theme) ----------
+// Not logged in: only what the sign-in screen uses. Logged in: the whole form.
+const PUBLIC_LAYOUT = ["app_title", "linked_app", "header_buttons", "allow_signup", "theme", "theme_dark"];
+route("GET", "/api/config", async ({ req }) => {
+  const L = getLayout();
+  if (!(await optionalUser(req))) {
+    return { signed_out: true, form: { title: getForm().title, company: getForm().company }, sections: [], units: [], today: today(),
+      layout: Object.fromEntries(PUBLIC_LAYOUT.filter((k) => k in L).map((k) => [k, L[k]])) };
+  }
+  return { form: getForm(), sections: getSections(), layout: L, today: today(), units: await allUnits() };
+}, { isPublic: true });
 
+// ---------- everything below needs a login ----------
 route("GET", "/api/units", async () => allUnits());
 
 route("GET", "/api/users", async () =>
-  (await q(`SELECT ${USER_COLS} FROM users WHERE active ORDER BY lower(name)`)).map(userOut));
+  (await q(`SELECT ${USER_COLS} FROM users WHERE active AND approved ORDER BY lower(name)`)).map(userOut));
 
+// ---------- signing in ----------
 route("POST", "/api/login", async ({ body: raw }) => {
   const b = body(raw);
-  const user = await q1(`SELECT ${USER_COLS} FROM users WHERE id = $1`, [intParam(b.user_id, "user_id")]);
-  if (!user || !user.active || !(await verifyPin(String(b.pin ?? ""), user.pin_hash))) fail(401, "Wrong name or PIN");
-  return { token: makeToken(user.id), user: userOut(user) };
-});
+  const user = await loginByName(str(b, "name", { min: 1, max: 100 }), str(b, "pin", { max: 12 }));
+  const out = { token: makeToken(user.id), user: userOut(user) };
+  if (user.is_admin) out.pending_approvals = (await q1("SELECT count(*)::int AS n FROM users WHERE active AND NOT approved")).n;
+  return out;
+}, { isPublic: true });
 
-/** Shared by sign-up and admin "Add user". The very first user becomes an admin. */
-async function createUser(name, pin, isAdmin = false) {
+/** Shared by sign-up and admin "Add user". The very first user becomes an admin (and is approved). */
+async function createUser(name, pin, isAdmin = false, { approved = true } = {}) {
   name = name.split(/\s+/).filter(Boolean).join(" ");
   if (!name) fail(422, "Please enter a name");
   const existing = await q1("SELECT active FROM users WHERE lower(name) = lower($1)", [name]);
   if (existing) fail(409, existing.active ? "That name is already taken" : "That name belongs to a removed user. An admin can restore them.");
   const first = !(await q1("SELECT 1 AS x FROM users LIMIT 1"));
-  return q1(`INSERT INTO users (name, pin_hash, is_admin, created_at) VALUES ($1, $2, $3, $4) RETURNING ${USER_COLS}`,
-    [name, await hashPin(pin), isAdmin || first, utcNow()]);
+  return q1(`INSERT INTO users (name, pin_hash, is_admin, approved, created_at) VALUES ($1, $2, $3, $4, $5) RETURNING ${USER_COLS}`,
+    [name, await hashPin(pin), isAdmin || first, approved || first, utcNow()]);
 }
 
 route("POST", "/api/signup", async ({ body: raw }) => {
   const b = body(raw);
   const anyone = await q1("SELECT 1 AS x FROM users LIMIT 1");
   if (getLayout().allow_signup === false && anyone) fail(403, "Ask an admin to add you");
-  const user = await createUser(str(b, "name", { min: 1, max: 100 }), str(b, "pin", { pattern: PIN_RULE }));
-  return { token: makeToken(user.id), user: userOut(user) };
-});
+  // Anyone can ask for an account; it waits for an admin's approval (except the very first one, who becomes the admin)
+  const user = await createUser(str(b, "name", { min: 1, max: 100 }), str(b, "pin", { pattern: PIN_RULE }), false, { approved: false });
+  if (user.approved) return { token: makeToken(user.id), user: userOut(user) };
+  return { pending: true, name: user.name, message: "Account created. An admin needs to approve it before you can sign in." };
+}, { isPublic: true });
 
 // ---------- my diary for a day ----------
 // The logged-in user's diary for a date (null if not started), plus their latest earlier diary for "Copy from last diary".
@@ -212,7 +227,21 @@ route("GET", "/api/admin/users", async ({ req }) => {
   await adminUser(req);
   const counts = Object.fromEntries((await q("SELECT user_id, count(*)::int AS n FROM diaries GROUP BY user_id")).map((r) => [r.user_id, r.n]));
   return (await q(`SELECT ${USER_COLS} FROM users ORDER BY active DESC, lower(name)`))
-    .map((u) => ({ ...userOut(u), active: u.active, diaries: counts[u.id] ?? 0 }));
+    .map((u) => ({ ...userOut(u), active: u.active, approved: u.approved, diaries: counts[u.id] ?? 0 }));
+});
+
+// Sign-ups waiting for approval: Approve lets them in; Reject deletes the account (they have no diaries yet).
+route("POST", "/api/admin/users/{id}/approve", async ({ req, params }) => {
+  await adminUser(req);
+  const gone = await q("UPDATE users SET approved = TRUE WHERE id = $1 RETURNING id", [intParam(params.id, "id")]);
+  if (!gone.length) fail(404, "User not found");
+  return { ok: true };
+});
+route("DELETE", "/api/admin/users/{id}/reject", async ({ req, params }) => {
+  await adminUser(req);
+  const gone = await q("DELETE FROM users WHERE id = $1 AND NOT approved RETURNING id", [intParam(params.id, "id")]);
+  if (!gone.length) fail(404, "No sign-up waiting for approval with that id");
+  return { ok: true };
 });
 
 route("POST", "/api/admin/users", async ({ req, body: raw }) => {

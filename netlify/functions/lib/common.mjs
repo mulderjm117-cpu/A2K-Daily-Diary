@@ -1,7 +1,7 @@
 // Shared helpers for the API: errors, dates, the logged-in user, and checking a diary against config/diary.yaml.
-import { readToken } from "./auth.mjs";
+import { readToken, verifyPin } from "./auth.mjs";
 import { getSections } from "./config.mjs";
-import { q1, USER_COLS } from "./db.mjs";
+import { q, q1, USER_COLS } from "./db.mjs";
 
 // ---------- errors ----------
 export class HttpError extends Error {
@@ -55,11 +55,38 @@ export function str(b, key, { min = 0, max = 200, optional = false, pattern } = 
 export const PIN_RULE = "^\\d{4,12}$";
 
 // ---------- logged-in user ----------
-export async function currentUser(req) {
+/** The logged-in user (active and approved), or null. */
+export async function optionalUser(req) {
   const token = (req.headers.get("authorization") || "").replace(/^Bearer /, "").trim();
   const uid = token ? readToken(token) : null;
   const user = uid ? await q1(`SELECT ${USER_COLS} FROM users WHERE id = $1`, [uid]) : null;
-  if (!user || !user.active) fail(401, "Please log in");
+  return user && user.active && user.approved ? user : null;
+}
+export async function currentUser(req) {
+  const user = await optionalUser(req);
+  if (!user) fail(401, "Please log in");
+  return user;
+}
+
+// ---------- signing in by name + PIN ----------
+// Wrong name and wrong PIN get the same answer, so the login box can't be used to find out who has an account.
+// After LOCK_TRIES wrong PINs for a name within LOCK_MINUTES, that name is locked for LOCK_MINUTES.
+const LOCK_TRIES = 5, LOCK_MINUTES = 15;
+const minutesAgo = (m) => new Date(Date.now() - m * 60000).toISOString().slice(0, 23).replace("T", " ");
+
+export async function loginByName(rawName, pin) {
+  const name = String(rawName).split(/\s+/).filter(Boolean).join(" ");
+  const key = name.toLowerCase().slice(0, 100);
+  const { n } = await q1("SELECT count(*)::int AS n FROM login_failures WHERE name_lower = $1 AND failed_at > $2", [key, minutesAgo(LOCK_MINUTES)]);
+  if (n >= LOCK_TRIES) fail(429, `Too many wrong PINs. Please wait ${LOCK_MINUTES} minutes and try again.`);
+  const user = await q1(`SELECT ${USER_COLS} FROM users WHERE lower(name) = $1`, [key]); // names are unique ignoring capitals
+  if (!user || !user.active || !(await verifyPin(String(pin), user.pin_hash))) {
+    await q("DELETE FROM login_failures WHERE failed_at < $1", [minutesAgo(24 * 60)]); // tidy up old attempts
+    await q("INSERT INTO login_failures (name_lower, failed_at) VALUES ($1, $2)", [key, utcNow()]);
+    fail(401, "Name or PIN is incorrect");
+  }
+  if (!user.approved) fail(403, "Your account is waiting for an admin to approve it. Please check back later.");
+  await q("DELETE FROM login_failures WHERE name_lower = $1", [key]);
   return user;
 }
 export async function adminUser(req) {
